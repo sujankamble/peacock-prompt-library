@@ -73,6 +73,9 @@
   .hero__overlay{
     position:absolute; inset:0; z-index:2; pointer-events:none;
     background:
+      linear-gradient(180deg,
+        color-mix(in srgb, rgb(var(--bg)) 78%, transparent) 0%,
+        transparent 15%),
       linear-gradient(0deg,
         color-mix(in srgb, rgb(var(--bg)) 92%, transparent) 0%,
         color-mix(in srgb, rgb(var(--bg)) 55%, transparent) 26%,
@@ -99,7 +102,9 @@
   }
   .brand{ display:flex; align-items:center; gap:10px; text-decoration:none; font-weight:600; letter-spacing:.18em; font-size:13px; }
   .brand svg{ width:26px; height:26px; }
-  .nav__links{ display:flex; gap:clamp(14px, 2.4vw, 34px); list-style:none; margin:0; padding:0; font-size:14px; }
+  .nav__links{ display:flex; gap:clamp(14px, 2.4vw, 34px); list-style:none; margin:0; padding:10px 22px; font-size:14px;
+    border-radius:999px; background:color-mix(in srgb, rgb(var(--bg)) 62%, transparent);
+    -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
   .nav__links a{ text-decoration:none; color:var(--ink-soft); }
   .nav__links a:hover{ color:var(--ink); }
   .btn{
@@ -228,7 +233,9 @@
     .hero__word{ top:max(76px, 11svh); font-size:27vw; }
     .hero__body{ grid-template-columns:1fr; gap:28px; padding-top:min(46svh, 120vw); padding-bottom:24px; }
     .hero__overlay{
-      background:linear-gradient(0deg,
+      background:
+        linear-gradient(180deg, color-mix(in srgb, rgb(var(--bg)) 70%, transparent) 0%, transparent 12%),
+        linear-gradient(0deg,
         color-mix(in srgb, rgb(var(--bg)) 96%, transparent) 0%,
         color-mix(in srgb, rgb(var(--bg)) 80%, transparent) 45%,
         transparent 68%);
@@ -549,6 +556,11 @@ const CROPS = {
     }
   }
   ['timeupdate', 'seeked', 'ended'].forEach(ev => video.addEventListener(ev, applyCues));
+  /* Frame-accurate cue checks while playing, where supported (timeupdate remains the fallback). */
+  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+    const onFrame = () => { applyCues(); video.requestVideoFrameCallback(onFrame); };
+    video.requestVideoFrameCallback(onFrame);
+  }
 
   /* ---------- Playback ---------- */
   function armSafety(){
