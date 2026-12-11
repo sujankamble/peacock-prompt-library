@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PEACOCK — a cinematic prompt library</title>
+<meta name="description" content="PEACOCK is a fictional cinematic prompt library: lighting, lens and motion prompts that open like a fan.">
+<meta name="theme-color" content="#d9ddd5">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ---------- Tokens (CSS fallback palette; JS may overwrite --bg / --ghost from the footage) ---------- */
+  :root{
+    --bg: 217 221 213;            /* sage-grey studio backdrop, RGB triplet */
+    --ghost: 174 177 170;         /* --bg × 0.8 per channel */
+    --ink: #17211b;
+    --ink-soft: #3b4a40;
+    --card: #111814;
+    --card-line: rgba(255,255,255,.09);
+    --teal: #0f6b5c;
+    --blue: #1d4ea3;
+    --gold: #c49a3c;
+    --radius: 18px;
+    --stagger: 90ms;
+    --ease: cubic-bezier(.2,.7,.2,1);
+    --display: "Anton", "Impact", "Arial Narrow", sans-serif;
+    --serif: "Instrument Serif", Georgia, serif;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color-scheme: light;
+  }
+  *,*::before,*::after{ box-sizing:border-box; }
+  html{ overflow-x:clip; scroll-behavior:smooth; }
+  body{
+    margin:0; background:rgb(var(--bg)); color:var(--ink);
+    font:400 16px/1.55 var(--sans); -webkit-font-smoothing:antialiased;
+    overflow-x:clip;
+  }
+  a{ color:inherit; }
+  button{ font:inherit; color:inherit; }
+  :focus-visible{ outline:2px solid var(--blue); outline-offset:3px; border-radius:6px; }
+  .sr-only{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+
+  /* ---------- Hero: one isolated stacking context for video + word + overlay + UI ---------- */
+  .hero{
+    position:relative; isolation:isolate; overflow:hidden;
+    height:100svh; min-height:560px;
+    display:grid; grid-template-rows:auto 1fr auto;
+    background:rgb(var(--bg));
+  }
+  .hero__video{
+    position:absolute; inset:0; width:100%; height:100%;
+    object-fit:cover; object-position:50% 50%;
+    z-index:0; pointer-events:none;
+  }
+  .hero__word{
+    position:absolute; z-index:1; left:50%; top:9%;
+    margin:0; transform:translate(-50%, 6%);
+    font:400 clamp(120px, 27vw, 560px)/.82 var(--display);
+    letter-spacing:-.01em; white-space:nowrap; text-transform:uppercase;
+    max-width:100%;
+    /* solid letters, gradient on their feet */
+    background:linear-gradient(180deg,
+      rgb(var(--ghost)) 0%, rgb(var(--ghost)) 64%,
+      color-mix(in srgb, rgb(var(--ghost)) 62%, #20463f) 100%);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    mix-blend-mode:darken;
+    opacity:0; pointer-events:none; user-select:none;
+    transition:opacity 1.2s var(--ease), transform 1.6s var(--ease);
+  }
+  .hero__word.is-in{ opacity:1; transform:translate(-50%, 0); }
+  .hero__word.is-out{ opacity:0; transition:opacity 1.4s ease; }
+  .hero__overlay{
+    position:absolute; inset:0; z-index:2; pointer-events:none;
+    background:
+      linear-gradient(0deg,
+        color-mix(in srgb, rgb(var(--bg)) 92%, transparent) 0%,
+        color-mix(in srgb, rgb(var(--bg)) 55%, transparent) 26%,
+        transparent 52%),
+      linear-gradient(90deg,
+        color-mix(in srgb, rgb(var(--bg)) 70%, transparent) 0%,
+        transparent 42%);
+  }
+  .hero.is-failed .hero__video{ visibility:hidden; }
+
+  /* ---------- Reveal (90ms stagger) ---------- */
+  [data-reveal]{
+    opacity:0; transform:translateY(14px);
+    transition:opacity .7s var(--ease), transform .7s var(--ease);
+    transition-delay:calc(var(--i, 0) * var(--stagger));
+  }
+  .is-revealed [data-reveal], [data-reveal].is-shown{ opacity:1; transform:none; }
+
+  /* ---------- Nav ---------- */
+  .nav{
+    position:relative; z-index:3;
+    display:flex; align-items:center; justify-content:space-between; gap:24px;
+    padding:22px clamp(20px, 4vw, 56px);
+  }
+  .brand{ display:flex; align-items:center; gap:10px; text-decoration:none; font-weight:600; letter-spacing:.18em; font-size:13px; }
+  .brand svg{ width:26px; height:26px; }
+  .nav__links{ display:flex; gap:clamp(14px, 2.4vw, 34px); list-style:none; margin:0; padding:0; font-size:14px; }
+  .nav__links a{ text-decoration:none; color:var(--ink-soft); }
+  .nav__links a:hover{ color:var(--ink); }
+  .btn{
+    display:inline-flex; align-items:center; gap:10px; cursor:pointer;
+    border:1px solid transparent; border-radius:999px; padding:12px 20px;
+    font-size:14px; font-weight:500; text-decoration:none; line-height:1;
+    transition:background .2s, color .2s, border-color .2s, transform .2s;
+  }
+  .btn:active{ transform:translateY(1px); }
+  .btn--dark{ background:var(--ink); color:#f3f4ef; }
+  .btn--dark:hover{ background:#000; }
+  .btn--ghost{ border-color:color-mix(in srgb, var(--ink) 28%, transparent); background:color-mix(in srgb, rgb(var(--bg)) 40%, transparent); }
+  .btn--ghost:hover{ border-color:var(--ink); }
+  .btn--sm{ padding:10px 16px; font-size:13px; }
+
+  /* ---------- Hero body ---------- */
+  .hero__body{
+    position:relative; z-index:3;
+    display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:end; gap:40px;
+    padding:0 clamp(20px, 4vw, 56px) 28px;
+  }
+  .copy{ max-width:470px; }
+  .eyebrow{ display:inline-flex; align-items:center; gap:8px; font-size:12px; letter-spacing:.2em; text-transform:uppercase; color:var(--ink-soft); margin:0 0 14px; }
+  .eyebrow::before{ content:""; width:22px; height:1px; background:currentColor; }
+  .copy h1{ font:400 clamp(40px, 4.6vw, 68px)/.98 var(--serif); letter-spacing:-.01em; margin:0 0 16px; }
+  .copy h1 em{ color:var(--teal); }
+  .copy p{ margin:0 0 24px; color:var(--ink-soft); max-width:42ch; }
+  .ctas{ display:flex; flex-wrap:wrap; gap:12px; }
+
+  .cards{ display:flex; gap:16px; }
+  .card{
+    width:clamp(190px, 15.5vw, 250px);
+    background:var(--card); color:#e9ece6; border-radius:var(--radius);
+    padding:10px; border:1px solid var(--card-line);
+    box-shadow:0 24px 50px -24px rgba(10,20,15,.55);
+  }
+  .card canvas{
+    display:block; width:100%; aspect-ratio:1; border-radius:calc(var(--radius) - 8px);
+    background:radial-gradient(circle at 50% 42%, #2b6a5e 0%, #173c36 38%, #0c1612 75%);
+  }
+  .card__meta{ padding:12px 6px 4px; }
+  .card__tag{ font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:#9fb3a9; }
+  .card__title{ font:400 22px/1.1 var(--serif); margin:4px 0 10px; }
+  .card__row{ display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:#9fb3a9; }
+  .copy-btn{ cursor:pointer; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.14); border-radius:999px; padding:7px 12px; font-size:12px; color:#eef1ea; }
+  .copy-btn:hover{ background:rgba(255,255,255,.16); }
+
+  /* ---------- Species + replay strip ---------- */
+  .strip{
+    position:relative; z-index:3;
+    display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap;
+    margin:0 clamp(20px, 4vw, 56px) 22px; padding:14px 0 0;
+    border-top:1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+    font-size:13px;
+  }
+  .species{ display:flex; flex-wrap:wrap; gap:8px 22px; list-style:none; margin:0; padding:0; color:var(--ink-soft); }
+  .species b{ color:var(--ink); font-weight:600; }
+  .species i{ font-family:var(--serif); font-size:15px; }
+  .replay{ display:flex; align-items:center; gap:14px; }
+  .timeline{ width:120px; height:2px; background:color-mix(in srgb, var(--ink) 18%, transparent); border-radius:2px; overflow:hidden; }
+  .timeline span{ display:block; height:100%; width:0; background:var(--ink); }
+  .replay__btn svg{ width:14px; height:14px; }
+
+  /* ---------- Intro controls ---------- */
+  .play-intro{
+    position:absolute; z-index:4; left:50%; top:50%; transform:translate(-50%,-50%);
+    display:none; align-items:center; gap:12px; cursor:pointer;
+    padding:16px 26px; border-radius:999px;
+    border:1px solid rgba(255,255,255,.55);
+    background:rgba(255,255,255,.28);
+    -webkit-backdrop-filter:blur(14px) saturate(1.3); backdrop-filter:blur(14px) saturate(1.3);
+    font-size:15px; font-weight:500; color:var(--ink);
+    box-shadow:0 18px 40px -18px rgba(0,0,0,.35);
+  }
+  .play-intro.is-visible{ display:inline-flex; }
+  .play-intro svg{ width:16px; height:16px; }
+  .skip-intro{
+    position:absolute; z-index:5; top:16px; left:50%; transform:translate(-50%, -160%);
+    background:var(--ink); color:#f3f4ef; border:0; border-radius:999px; padding:10px 16px; font-size:13px; cursor:pointer;
+  }
+  .skip-intro:focus-visible{ transform:translate(-50%, 0); }
+  .skip-intro[hidden]{ display:none; }
+
+  /* ---------- Sections ---------- */
+  main section{ padding:clamp(72px, 10vw, 140px) clamp(20px, 4vw, 56px); }
+  .section-head{ display:flex; justify-content:space-between; align-items:end; gap:32px; flex-wrap:wrap; margin-bottom:48px; }
+  .section-head h2{ font:400 clamp(38px, 5vw, 72px)/1 var(--serif); margin:0; max-width:14ch; }
+  .section-head p{ max-width:44ch; margin:0; color:var(--ink-soft); }
+
+  .notes{ display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:clamp(20px, 3vw, 40px); list-style:none; margin:0; padding:0; counter-reset:note; }
+  .note{ border-top:1px solid color-mix(in srgb, var(--ink) 22%, transparent); padding-top:22px; counter-increment:note; }
+  .note::before{ content:"0" counter(note); font:400 14px var(--sans); letter-spacing:.14em; color:var(--teal); }
+  .note h3{ font:400 30px/1.1 var(--serif); margin:14px 0 10px; }
+  .note p{ margin:0; color:var(--ink-soft); }
+  .note code{ display:block; margin-top:16px; padding:12px 14px; border-radius:12px; background:color-mix(in srgb, var(--ink) 6%, transparent); font:13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color:var(--ink); white-space:normal; }
+
+  .stats{ background:var(--card); color:#eef1ea; }
+  .stats__grid{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:24px; }
+  .stat{ border-left:1px solid var(--card-line); padding-left:20px; }
+  .stat__num{ font:400 clamp(48px, 6vw, 92px)/1 var(--display); letter-spacing:.01em; display:block; }
+  .stat__num small{ font-size:.45em; color:var(--gold); margin-left:4px; }
+  .stat__label{ color:#9fb3a9; font-size:14px; }
+  .stats .eyebrow{ color:#9fb3a9; }
+  .stats h2{ color:#eef1ea; }
+  .stats .section-head p{ color:#b7c4bd; }
+
+  .closing{ text-align:center; }
+  .closing h2{ font:400 clamp(44px, 7vw, 108px)/.95 var(--serif); margin:0 auto 20px; max-width:14ch; }
+  .closing h2 em{ color:var(--teal); }
+  .closing p{ max-width:48ch; margin:0 auto 32px; color:var(--ink-soft); }
+  .closing .ctas{ justify-content:center; }
+  .prompt-box{ max-width:640px; margin:0 auto 32px; text-align:left; padding:18px 20px; border-radius:var(--radius); background:var(--card); color:#e9ece6; font:14px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+
+  footer{ display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:28px clamp(20px, 4vw, 56px) 40px; font-size:13px; color:var(--ink-soft); border-top:1px solid color-mix(in srgb, var(--ink) 14%, transparent); }
+
+  /* Decorative scroll-in */
+  .fade-up{ opacity:0; transform:translateY(24px); transition:opacity .8s var(--ease), transform .8s var(--ease); }
+  .fade-up.is-shown{ opacity:1; transform:none; }
+
+  .toast{ position:fixed; left:50%; bottom:24px; transform:translate(-50%, 20px); opacity:0; z-index:20; background:var(--ink); color:#f3f4ef; padding:10px 16px; border-radius:999px; font-size:13px; transition:opacity .25s, transform .25s; pointer-events:none; }
+  .toast.is-on{ opacity:1; transform:translate(-50%, 0); }
+
+  /* ---------- ≤900px: hero grows with content ---------- */
+  @media (max-width: 900px){
+    .hero{ height:auto; min-height:100svh; }
+    .hero__word{ top:max(76px, 11svh); font-size:27vw; }
+    .hero__body{ grid-template-columns:1fr; gap:28px; padding-top:min(46svh, 120vw); padding-bottom:24px; }
+    .hero__overlay{
+      background:linear-gradient(0deg,
+        color-mix(in srgb, rgb(var(--bg)) 96%, transparent) 0%,
+        color-mix(in srgb, rgb(var(--bg)) 80%, transparent) 45%,
+        transparent 68%);
+    }
+    .nav__links{ display:none; }
+    .cards{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
+    .card{ width:auto; }
+    .card__title{ font-size:19px; }
+    .card__row{ flex-wrap:wrap; }
+    .notes{ grid-template-columns:1fr; }
+    .stats__grid{ grid-template-columns:repeat(2, minmax(0,1fr)); row-gap:40px; }
+  }
+  @media (max-width: 420px){
+    .nav .btn{ display:none; }
+    .species{ gap:6px 16px; }
+  }
+
+  /* ---------- Reduced motion: no reveal transitions, no decorative scroll animation ---------- */
+  @media (prefers-reduced-motion: reduce){
+    html{ scroll-behavior:auto; }
+    [data-reveal], .fade-up, .hero__word, .toast{ transition:none !important; }
+    .fade-up{ opacity:1; transform:none; }
+  }
+</style>
+</head>
+<body id="top">
+
+<header class="hero" id="hero" aria-label="PEACOCK introduction">
+  <video class="hero__video" id="heroVideo"
+         src="https://thinkingods.com/demos/peacock-hero/hero.mp4"
+         muted autoplay playsinline preload="auto" crossorigin="anonymous"
+         disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
+  <script>
+    /* Runs before autoplay can start: honour reduced motion by never autoplaying. */
+    (function(){
+      var v = document.getElementById('heroVideo');
+      v.muted = true;
+      if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches){
+        v.autoplay = false; v.removeAttribute('autoplay');
+      }
+    })();
+  </script>
+
+  <p class="hero__word" id="heroWord" aria-hidden="true">Peacock</p>
+  <div class="hero__overlay" aria-hidden="true"></div>
+
+  <button class="skip-intro" id="skipIntro" type="button">Skip intro</button>
+  <button class="play-intro" id="playIntro" type="button">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg>
+    Play intro
+  </button>
+
+  <nav class="nav" aria-label="Primary" data-group="nav" inert>
+    <a class="brand" href="#top" data-reveal style="--i:0" aria-label="PEACOCK, back to top">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="14" r="11" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <ellipse cx="16" cy="13" rx="5.5" ry="6.5" fill="#0f6b5c"/>
+        <ellipse cx="16" cy="13" rx="2.6" ry="3.2" fill="#1d4ea3"/>
+        <path d="M16 20v9" stroke="currentColor" stroke-width="1.4"/>
+      </svg>
+      PEACOCK
+    </a>
+    <ul class="nav__links">
+      <li data-reveal style="--i:1"><a href="#prompts">Prompts</a></li>
+      <li data-reveal style="--i:2"><a href="#species">Species</a></li>
+      <li data-reveal style="--i:3"><a href="#why">Why a Peacock</a></li>
+      <li data-reveal style="--i:4"><a href="#stats">Numbers</a></li>
+    </ul>
+    <a class="btn btn--dark btn--sm" href="#start" data-reveal style="--i:5">Start with a prompt</a>
+  </nav>
+
+  <div class="hero__body">
+    <div class="copy" data-group="copy" inert>
+      <p class="eyebrow" data-reveal style="--i:2">A cinematic prompt library</p>
+      <h1 data-reveal style="--i:3">Prompts that land, then <em>open like a fan.</em></h1>
+      <p data-reveal style="--i:4">PEACOCK collects lighting, lens and motion prompts for image and video models, each one tested on a single subject until every feather reads.</p>
+      <div class="ctas" data-reveal style="--i:5">
+        <a class="btn btn--dark" href="#why">Read the field notes</a>
+        <a class="btn btn--ghost" href="#start">Copy the opening prompt</a>
+      </div>
+    </div>
+
+    <div class="cards" id="prompts" data-group="cards" inert aria-label="Prompt previews">
+      <article class="card" data-reveal style="--i:6">
+        <canvas id="thumbA" width="480" height="480" role="img" aria-label="Close crop of the peacock's crest and blue breast"></canvas>
+        <div class="card__meta">
+          <div class="card__tag">Portrait · 85mm</div>
+          <h2 class="card__title">Crest in soft studio light</h2>
+          <div class="card__row"><span>f/2.0 · overcast key</span>
+            <button class="copy-btn" type="button" data-copy="Portrait of an Indian peafowl, crest and iridescent blue breast, 85mm lens at f/2.0, soft overcast key light, pale sage seamless backdrop, shallow depth of field, cinematic colour grade.">Copy</button></div>
+        </div>
+      </article>
+      <article class="card" data-reveal style="--i:7">
+        <canvas id="thumbB" width="480" height="480" role="img" aria-label="Crop of the open fan showing rows of eyespots"></canvas>
+        <div class="card__meta">
+          <div class="card__tag">Detail · 100mm macro</div>
+          <h2 class="card__title">Eyespots, full display</h2>
+          <div class="card__row"><span>f/5.6 · raking side light</span>
+            <button class="copy-btn" type="button" data-copy="Macro of a peacock's fully opened train, rows of eyespots in teal, bronze and gold, 100mm macro at f/5.6, raking side light, pale sage background, crisp feather barbs, slow push-in.">Copy</button></div>
+        </div>
+      </article>
+    </div>
+  </div>
+
+  <div class="strip" id="species" data-group="strip" inert>
+    <ul class="species" aria-label="Species in the library">
+      <li data-reveal style="--i:8"><b>Indian peafowl</b> <i>Pavo cristatus</i></li>
+      <li data-reveal style="--i:9"><b>Green peafowl</b> <i>Pavo muticus</i></li>
+      <li data-reveal style="--i:10"><b>Congo peafowl</b> <i>Afropavo congensis</i></li>
+    </ul>
+    <div class="replay" data-reveal style="--i:11">
+      <div class="timeline" aria-hidden="true"><span id="timelineBar"></span></div>
+      <button class="btn btn--ghost btn--sm replay__btn" id="replayBtn" type="button">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span id="replayLabel">Replay intro</span>
+      </button>
+    </div>
+  </div>
+  <p class="sr-only" id="heroStatus" aria-live="polite"></p>
+</header>
+
+<main>
+  <section id="why" aria-labelledby="whyTitle">
+    <div class="section-head fade-up">
+      <div>
+        <p class="eyebrow">Field notes</p>
+        <h2 id="whyTitle">Why a Peacock</h2>
+      </div>
+      <p>One subject, photographed until it stops being a bird and becomes a test chart. If a prompt can hold the iridescence, the motion blur and the pale backdrop at once, it will hold almost anything.</p>
+    </div>
+    <ol class="notes">
+      <li class="note fade-up">
+        <h3>Colour that shifts</h3>
+        <p>Structural blue and green change with angle. Prompts that name the light direction keep the plumage from flattening into paint.</p>
+        <code>raking light from frame left, iridescent structural colour</code>
+      </li>
+      <li class="note fade-up">
+        <h3>Motion with a landing</h3>
+        <p>Flight, touchdown and display give every clip a beginning, middle and end. We write prompts in beats, not adjectives.</p>
+        <code>beat 1 glide in · beat 2 settle on branch · beat 3 fan opens</code>
+      </li>
+      <li class="note fade-up">
+        <h3>Detail at every scale</h3>
+        <p>From the full fan to a single barb, the subject rewards the lens. Each prompt ships with a wide, a medium and a macro variant.</p>
+        <code>100mm macro, f/5.6, crisp barbs, soft falloff</code>
+      </li>
+    </ol>
+  </section>
+
+  <section id="stats" class="stats" aria-labelledby="statsTitle">
+    <div class="section-head fade-up">
+      <div>
+        <p class="eyebrow">The library in numbers</p>
+        <h2 id="statsTitle">Counted feather by feather</h2>
+      </div>
+      <p>Figures for this fictional collection, updated each time a prompt passes review.</p>
+    </div>
+    <div class="stats__grid">
+      <div class="stat"><span class="stat__num" data-count="214">214</span><span class="stat__label">tested prompts</span></div>
+      <div class="stat"><span class="stat__num" data-count="38">38</span><span class="stat__label">lighting setups</span></div>
+      <div class="stat"><span class="stat__num" data-count="12">12</span><span class="stat__label">lens recipes</span></div>
+      <div class="stat"><span class="stat__num" data-count="3">3</span><span class="stat__label">peafowl species</span></div>
+    </div>
+  </section>
+
+  <section id="start" class="closing" aria-labelledby="startTitle">
+    <p class="eyebrow fade-up">Start here</p>
+    <h2 id="startTitle" class="fade-up">Borrow the opening shot. <em>Make it yours.</em></h2>
+    <p class="fade-up">The prompt behind the hero, free to copy. Swap the subject, keep the beats.</p>
+    <div class="prompt-box fade-up" id="openingPrompt">A peacock glides in from frame left over a pale sage seamless backdrop, lands on a bare branch, settles, then slowly opens its full train toward camera. 35mm, f/4, soft overcast key, locked-off tripod, 8 seconds, cinematic grade.</div>
+    <div class="ctas fade-up">
+      <button class="btn btn--dark" type="button" data-copy-from="openingPrompt">Copy the opening prompt</button>
+      <a class="btn btn--ghost" href="#top">Back to the top</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>PEACOCK is a fictional prompt library made as a design study.</span>
+  <span>Hero footage: supplied clip, streamed from its source.</span>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ===================== Editable constants ===================== */
+const VIDEO_URL = 'https://thinkingods.com/demos/peacock-hero/hero.mp4';
+const REVEAL_AT = 6.0;   // media time (s) at which the UI reveals
+const FAN_OPEN  = 7.0;   // media time (s) at which the giant word fades out
+const SAFETY_MS = 12000; // reveal the UI if the intro has not done so by then
+/* Fractional crops of the source frame for the two 480×480 thumbnails (x, y, w, h). */
+const CROPS = {
+  thumbA: { x: 0.41, y: 0.48, w: 0.18, h: 0.32 },   // crest + breast
+  thumbB: { x: 0.56, y: 0.08, w: 0.24, h: 0.4267 }  // eyespots, upper-right fan
+};
+/* ============================================================== */
+
+(function(){
+  'use strict';
+  const hero   = document.getElementById('hero');
+  const video  = document.getElementById('heroVideo');
+  const word   = document.getElementById('heroWord');
+  const playBtn = document.getElementById('playIntro');
+  const skipBtn = document.getElementById('skipIntro');
+  const replayBtn = document.getElementById('replayBtn');
+  const replayLabel = document.getElementById('replayLabel');
+  const status = document.getElementById('heroStatus');
+  const bar    = document.getElementById('timelineBar');
+  const groups = Array.from(document.querySelectorAll('[data-group]'));
+  const thumbs = ['thumbA', 'thumbB'].map(id => document.getElementById(id));
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const state = {
+    revealed: false,
+    wordIn: false,
+    wordOut: false,
+    thumb: 'none',        // 'none' | 'preview' | 'final'
+    retried: false,
+    failed: false,
+    sampled: false,
+    safety: 0
+  };
+
+  /* ---------- Thumbnails ---------- */
+  function drawPlaceholder(canvas){
+    const ctx = canvas.getContext('2d');
+    const g = ctx.createRadialGradient(240, 200, 10, 240, 220, 340);
+    g.addColorStop(0, '#2b6a5e'); g.addColorStop(.38, '#173c36'); g.addColorStop(.75, '#0c1612'); g.addColorStop(1, '#0a110e');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  function drawThumbs(kind){
+    if (state.failed || video.readyState < 2 || !video.videoWidth) return false;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    try {
+      thumbs.forEach(c => {
+        const k = CROPS[c.id];
+        c.getContext('2d').drawImage(video, k.x * vw, k.y * vh, k.w * vw, k.h * vh, 0, 0, c.width, c.height);
+      });
+      state.thumb = kind;
+      return true;
+    } catch (e) { return false; }   // keep placeholders
+  }
+  function clearThumbs(){ thumbs.forEach(drawPlaceholder); state.thumb = 'none'; }
+
+  /* ---------- Palette sampling (4% × 4% patch at 94% x, 12% y) ---------- */
+  function samplePalette(){
+    if (state.sampled || !video.videoWidth) return;
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 1;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      const vw = video.videoWidth, vh = video.videoHeight;
+      ctx.drawImage(video, 0.94 * vw, 0.12 * vh, 0.04 * vw, 0.04 * vh, 0, 0, 1, 1);
+      const d = ctx.getImageData(0, 0, 1, 1).data;   // throws if the canvas is tainted
+      const root = document.documentElement.style;
+      root.setProperty('--bg', `${d[0]} ${d[1]} ${d[2]}`);
+      root.setProperty('--ghost', `${Math.round(d[0]*.8)} ${Math.round(d[1]*.8)} ${Math.round(d[2]*.8)}`);
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.content = `rgb(${d[0]},${d[1]},${d[2]})`;
+      state.sampled = true;
+    } catch (e) { /* keep the CSS tokens */ }
+  }
+
+  /* ---------- Reveal / word ---------- */
+  function setGroupsInert(on, keepStrip){
+    groups.forEach(g => {
+      if (keepStrip && g.dataset.group === 'strip') return;
+      if (on) g.setAttribute('inert', ''); else g.removeAttribute('inert');
+    });
+  }
+  function reveal(){
+    if (state.revealed) return;
+    state.revealed = true;
+    clearTimeout(state.safety);
+    hero.classList.add('is-revealed');
+    groups.forEach(g => g.querySelectorAll('[data-reveal]').forEach(el => el.classList.add('is-shown')));
+    setGroupsInert(false);
+    skipBtn.hidden = true;
+    replayLabel.textContent = 'Replay intro';
+    if (state.thumb === 'none') drawThumbs('preview');
+  }
+  function unreveal(){
+    state.revealed = false;
+    hero.classList.remove('is-revealed');
+    groups.forEach(g => {
+      if (g.dataset.group === 'strip') return;
+      g.querySelectorAll('[data-reveal]').forEach(el => el.classList.remove('is-shown'));
+    });
+    setGroupsInert(true, true);
+  }
+  function wordIn(){
+    if (state.wordIn || state.wordOut || reduced) return;
+    state.wordIn = true;
+    word.classList.add('is-in');
+  }
+  function wordOut(){
+    if (state.wordOut) return;
+    state.wordOut = true;
+    word.classList.add('is-out');
+    word.classList.remove('is-in');
+  }
+  function resetWord(){
+    state.wordIn = false; state.wordOut = false;
+    word.classList.remove('is-in', 'is-out');
+  }
+
+  /* ---------- Idempotent cue handler (timeupdate, seeked, ended) ---------- */
+  function applyCues(e){
+    const t = video.currentTime || 0;
+    const ended = video.ended || (e && e.type === 'ended');
+    if (video.duration) bar.style.width = Math.min(100, t / video.duration * 100) + '%';
+    if (t >= REVEAL_AT || ended) reveal();
+    if (t >= FAN_OPEN  || ended) wordOut();
+    if (ended) {
+      reveal(); wordOut(); drawThumbs('final');
+    } else if (e && e.type === 'seeked') {
+      // reduced-motion seek lands on the held end frame → treat as final
+      drawThumbs(t >= FAN_OPEN ? 'final' : (state.revealed ? 'preview' : state.thumb));
+    }
+  }
+  ['timeupdate', 'seeked', 'ended'].forEach(ev => video.addEventListener(ev, applyCues));
+
+  /* ---------- Playback ---------- */
+  function armSafety(){
+    clearTimeout(state.safety);
+    if (state.revealed) return;
+    state.safety = setTimeout(() => { if (!state.revealed) { reveal(); announce('Intro skipped; content shown.'); } }, SAFETY_MS);
+  }
+  function announce(msg){ status.textContent = msg; }
+  function safePlay(){
+    video.muted = true;
+    const p = video.play();
+    if (p && p.catch) {
+      p.then(() => { playBtn.classList.remove('is-visible'); })
+       .catch(err => {
+         if (err && err.name === 'NotAllowedError') {         // autoplay rejected — not a media error
+           playBtn.classList.add('is-visible');
+           announce('Autoplay is blocked. Use Play intro to start the film.');
+         }
+         // AbortError (load interrupted, e.g. by our retry) and others: media errors are handled by the error event
+       });
+    }
+    return p;
+  }
+  function fail(){
+    state.failed = true;
+    hero.classList.add('is-failed');
+    playBtn.classList.remove('is-visible');
+    wordOut();
+    reveal();
+    replayBtn.disabled = true;
+    replayLabel.textContent = 'Intro unavailable';
+    announce('The intro film could not load; the page is ready.');
+  }
+  function onMediaError(){
+    if (!state.retried) {
+      state.retried = true;
+      video.removeAttribute('crossorigin');     // retry once without CORS
+      video.src = VIDEO_URL;
+      video.load();
+      if (!reduced) safePlay();
+      return;
+    }
+    fail();
+  }
+  video.addEventListener('error', onMediaError);
+
+  function onLoadedData(){
+    samplePalette();
+    if (reduced) return;
+    if (state.thumb === 'none' && state.revealed) drawThumbs('preview');
+  }
+  video.addEventListener('loadeddata', onLoadedData);
+  video.addEventListener('playing', () => { wordIn(); playBtn.classList.remove('is-visible'); });
+
+  function seekToEnd(){
+    if (!video.duration || !isFinite(video.duration)) return;
+    video.currentTime = Math.max(0, video.duration - 0.05);
+  }
+  video.addEventListener('loadedmetadata', () => { if (reduced) seekToEnd(); });
+
+  /* ---------- Controls ---------- */
+  playBtn.addEventListener('click', () => {
+    playBtn.classList.remove('is-visible');
+    hero.setAttribute('tabindex', '-1'); hero.focus({ preventScroll: true });
+    armSafety();
+    safePlay();
+  });
+  skipBtn.addEventListener('click', () => {
+    reveal(); wordOut();
+    const first = document.querySelector('.nav a');
+    if (first) first.focus();
+  });
+  replayBtn.addEventListener('click', () => {
+    if (state.failed) return;
+    if (reduced) {                                 // keep UI, return to the held end frame
+      seekToEnd();
+      announce('Showing the final frame.');
+      return;
+    }
+    if (!state.revealed) { reveal(); wordOut(); return; }   // acts as "Skip" during replay
+    unreveal();
+    resetWord();
+    clearThumbs();
+    bar.style.width = '0%';
+    replayLabel.textContent = 'Skip intro';
+    announce('Replaying intro.');
+    video.currentTime = 0;
+    armSafety();
+    safePlay();
+    replayBtn.focus();                              // replay control stays live and focusable
+  });
+
+  /* ---------- Copy buttons ---------- */
+  const toast = document.getElementById('toast');
+  let toastT = 0;
+  function showToast(msg){ toast.textContent = msg; toast.classList.add('is-on'); clearTimeout(toastT); toastT = setTimeout(() => toast.classList.remove('is-on'), 1800); }
+  async function copyText(text){
+    try { await navigator.clipboard.writeText(text); showToast('Prompt copied'); }
+    catch (e) {
+      const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (_) {}
+      ta.remove(); showToast(ok ? 'Prompt copied' : 'Select the text to copy it');
+    }
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-copy],[data-copy-from]');
+    if (!b) return;
+    const text = b.dataset.copy || (document.getElementById(b.dataset.copyFrom) || {}).textContent || '';
+    copyText(text.trim());
+  });
+
+  /* ---------- Decorative scroll animations (skipped for reduced motion) ---------- */
+  const counters = Array.from(document.querySelectorAll('[data-count]'));
+  if (!reduced && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver(entries => entries.forEach(en => {
+      if (!en.isIntersecting) return;
+      en.target.classList.add('is-shown'); io.unobserve(en.target);
+    }), { threshold: .15 });
+    document.querySelectorAll('.fade-up').forEach(el => io.observe(el));
+
+    counters.forEach(el => el.textContent = '0');
+    const co = new IntersectionObserver(entries => entries.forEach(en => {
+      if (!en.isIntersecting) return;
+      co.unobserve(en.target);
+      const el = en.target, end = +el.dataset.count, dur = 1400, t0 = performance.now();
+      (function tick(now){
+        const p = Math.min(1, (now - t0) / dur), eased = 1 - Math.pow(1 - p, 3);
+        el.textContent = Math.round(end * eased);
+        if (p < 1) requestAnimationFrame(tick);
+      })(t0);
+    }), { threshold: .4 });
+    counters.forEach(el => co.observe(el));
+  } else {
+    document.querySelectorAll('.fade-up').forEach(el => el.classList.add('is-shown'));
+  }
+
+  /* ---------- Init ---------- */
+  thumbs.forEach(drawPlaceholder);
+  if (video.error) onMediaError();                 // error may have fired before this script ran
+  if (video.readyState >= 1 && reduced) seekToEnd();
+  if (video.readyState >= 2) onLoadedData();       // loadeddata may already have fired
+
+  if (reduced) {
+    video.pause();
+    reveal(); wordOut();
+    skipBtn.hidden = true;
+  } else {
+    armSafety();
+    if (!video.paused && !video.ended) wordIn();   // already playing (autoplay won the race)
+    safePlay();
+  }
+})();
+</script>
+</body>
+</html>
