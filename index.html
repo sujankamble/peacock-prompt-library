@@ -232,8 +232,12 @@
   /* ---------- ≤900px: hero grows with content ---------- */
   @media (max-width: 900px){
     .hero{ height:auto; min-height:100svh; }
+    /* keep the clip's framing: the video fills a top band instead of the whole (taller) hero */
+    .hero__video{ height:78svh; min-height:460px; bottom:auto;
+      -webkit-mask-image:linear-gradient(180deg, #000 72%, transparent 100%);
+              mask-image:linear-gradient(180deg, #000 72%, transparent 100%); }
     .hero__word{ top:max(76px, 11svh); font-size:27vw; }
-    .hero__body{ grid-template-columns:1fr; gap:28px; padding-top:min(46svh, 120vw); padding-bottom:24px; }
+    .hero__body{ grid-template-columns:1fr; gap:28px; padding-top:max(300px, 50svh); padding-bottom:24px; }
     .hero__overlay{
       background:
         linear-gradient(180deg, color-mix(in srgb, rgb(var(--bg)) 70%, transparent) 0%, transparent 12%),
